@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>PawPressure — Dog Storm & Barometer Log</title>
+  <link rel="manifest" href="data:application/manifest+json;charset=utf-8,%7B%22name%22%3A%22PawPressure%22%2C%22short_name%22%3A%22PawPressure%22%2C%22start_url%22%3A%22.%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%230f172a%22%2C%22theme_color%22%3A%22%230f172a%22%7D" />
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --danger: #ef4444;
+      --success: #22c55e;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+      padding-bottom: 48px;
+      max-width: 540px;
+      margin-left: auto;
+      margin-right: auto;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    h1 { font-size: 1.4rem; margin: 0; font-weight: 800; letter-spacing: -0.02em; }
+    .subtitle { font-size: 0.8rem; color: var(--muted); margin-top: 2px; display: flex; align-items: center; gap: 6px; }
+    .sync-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+      display: inline-block;
+    }
+    .sync-dot.synced { background: var(--success); }
+    .sync-dot.pending { background: var(--warn); }
+    .sync-dot.error { background: var(--danger); }
+    .header-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .btn-ghost {
+      background: transparent;
+      border: 1px solid var(--card-border);
+      color: var(--accent);
+      padding: 7px 10px;
+      border-radius: 10px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-ghost:active { background: rgba(56, 189, 248, 0.12); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .label-tiny {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--accent);
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .pressure-main {
+      font-size: 2.3rem;
+      font-weight: 800;
+      margin: 6px 0 2px;
+      line-height: 1.1;
+    }
+    .pressure-sub {
+      font-size: 0.95rem;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+    .weather-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      border-top: 1px solid var(--card-border);
+      padding-top: 12px;
+      font-size: 0.85rem;
+    }
+    .weather-item span { color: var(--muted); display: block; font-size: 0.75rem; }
+    .weather-item strong { color: var(--text); font-weight: 600; }
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .chip {
+      background: #0f172a;
+      border: 1px solid var(--card-border);
+      color: var(--text);
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      cursor: pointer;
+    }
+    .chip.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    input[type="text"], input[type="password"] {
+      width: 100%;
+      background: #0f172a;
+      border: 1px solid var(--card-border);
+      color: var(--text);
+      padding: 12px;
+      border-radius: 12px;
+      font-size: 0.95rem;
+      margin-bottom: 10px;
+    }
+    input:focus { outline: none; border-color: var(--accent); }
+    .pin-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .pin-row input {
+      margin-bottom: 0;
+      flex: 1;
+    }
+    .btn-log {
+      width: 100%;
+      background: var(--primary);
+      color: white;
+      border: none;
+      padding: 16px;
+      border-radius: 14px;
+      font-size: 1.05rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      box-shadow: 0 6px 20px rgba(37, 99, 235, 0.35);
+    }
+    .btn-log:active { background: var(--primary-hover); transform: scale(0.99); }
+    .btn-log:disabled { opacity: 0.6; cursor: wait; }
+    .status-msg {
+      text-align: center;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 8px;
+      min-height: 18px;
+    }
+    .section-title {
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: var(--muted);
+      margin: 18px 0 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .log-item {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 10px;
+    }
+    .log-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 4px;
+    }
+    .log-pressure {
+      font-weight: 800;
+      font-size: 1.05rem;
+      color: var(--accent);
+    }
+    .log-time { font-size: 0.76rem; color: var(--muted); }
+    .log-notes { font-size: 0.92rem; margin: 6px 0; font-weight: 500; }
+    .log-meta { font-size: 0.78rem; color: var(--muted); line-height: 1.45; }
+    .log-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 8px;
+    }
+    .badge-unsynced {
+      font-size: 0.7rem;
+      color: var(--warn);
+      background: rgba(245, 158, 11, 0.14);
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+    .btn-del {
+      background: transparent;
+      border: none;
+      color: var(--danger);
+      font-size: 0.76rem;
+      cursor: pointer;
+      padding: 4px 6px;
+    }
+    .empty {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.88rem;
+      padding: 24px 12px;
+      border: 1px dashed var(--card-border);
+      border-radius: 14px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>PawPressure</h1>
+      <div class="subtitle">
+        <span class="sync-dot" id="syncDot"></span>
+        <span id="syncText">Connecting to Google Sheet...</span>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button class="btn-ghost" id="syncBtn">Sync</button>
+      <button class="btn-ghost" id="exportBtn">CSV</button>
+      <button class="btn-ghost" id="backupBtn">Backup</button>
+      <button class="btn-ghost" id="restoreBtn">Restore</button>
+      <input type="file" id="restoreInput" accept=".json,application/json" style="display:none;" />
+    </div>
+  </header>
+
+  <div class="card">
+    <div class="label-tiny">
+      <span id="sourceLabel">LIVE LOCAL CONDITIONS</span>
+      <button class="btn-ghost" id="refreshBtn" style="padding:4px 8px;font-size:0.72rem;">Refresh</button>
+    </div>
+    <div class="pressure-main" id="liveHpa">-- hPa</div>
+    <div class="pressure-sub" id="liveInHg">-- inHg • 3h change: --</div>
+    <div class="weather-grid">
+      <div class="weather-item"><span>Condition</span><strong id="liveCond">Locating...</strong></div>
+      <div class="weather-item"><span>Temperature</span><strong id="liveTemp">--</strong></div>
+      <div class="weather-item"><span>Humidity / Dew Pt</span><strong id="liveHum">--</strong></div>
+      <div class="weather-item"><span>Wind / Precip</span><strong id="liveWind">--</strong></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="label-tiny" style="margin-bottom:8px;">QUICK SYMPTOMS</div>
+    <div class="chips" id="symptomChips">
+      <button type="button" class="chip">Panting</button>
+      <button type="button" class="chip">Pacing</button>
+      <button type="button" class="chip">Trembling</button>
+      <button type="button" class="chip">Hiding</button>
+      <button type="button" class="chip">Whining</button>
+      <button type="button" class="chip">Clingy</button>
+    </div>
+    <input type="text" id="notesInput" placeholder="Notes (e.g., started 20 min before thunder)" />
+    <div class="pin-row">
+      <input type="password" id="pinInput" inputmode="numeric" placeholder="Sync PIN (saved on this device)" />
+    </div>
+    <button class="btn-log" id="logBtn">LOG ANXIETY EVENT NOW</button>
+    <div class="status-msg" id="statusMsg">Ready</div>
+  </div>
+
+  <div class="section-title">
+    <span id="historyCount">SHARED LOGS (0)</span>
+  </div>
+  <div id="logList"></div>
+
+  <script>
+    // PASTE YOUR GOOGLE APPS SCRIPT WEB APP URL BELOW (ends in /exec)
+    const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbykVY98KiGoLdmByp2V86v2y1tlU70MqLa8_rCzJwvNjN2O6sJGRNWvXOcLu-qokFpL/exec";
+
+    const STORAGE_KEY = "pawpressure_logs_v1";
+    const QUEUE_KEY = "pawpressure_sync_queue_v1";
+    const PIN_KEY = "pawpressure_sync_pin_v1";
+    let currentWeather = null;
+
+    const el = (id) => document.getElementById(id);
+
+    // Load saved PIN on device
+    el("pinInput").value = localStorage.getItem(PIN_KEY) || "";
+    el("pinInput").addEventListener("input", (e) => {
+      localStorage.setItem(PIN_KEY, e.target.value.trim());
+    });
+
+    function getPin() {
+      return (el("pinInput").value || localStorage.getItem(PIN_KEY) || "").trim();
+    }
+
+    function loadLogs() {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"); }
+      catch { return []; }
+    }
+
+    function saveLogs(logs) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(logs));
+    }
+
+    function loadQueue() {
+      try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || "[]"); }
+      catch { return []; }
+    }
+
+    function saveQueue(q) {
+      localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
+    }
+
+    function setSyncState(state, text) {
+      const dot = el("syncDot");
+      dot.className = "sync-dot " + state;
+      el("syncText").textContent = text;
+    }
+
+    function isConfigured() {
+      return GOOGLE_SCRIPT_URL && GOOGLE_SCRIPT_URL.startsWith("https://script.google.com/");
+    }
+
+    async function pushEntryToSheet(entry) {
+      if (!isConfigured()) return { ok: false, reason: "config" };
+      const res = await fetch(GOOGLE_SCRIPT_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action: "create", pin: getPin(), entry })
+      });
+      const data = await res.json();
+      if (data && data.status === "unauthorized") return { ok: false, reason: "unauthorized" };
+      return { ok: Boolean(data && data.status === "saved"), reason: "network" };
+    }
+
+    async function deleteEntryFromSheet(id) {
+      if (!isConfigured()) return false;
+      const res = await fetch(GOOGLE_SCRIPT_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action: "delete", pin: getPin(), id })
+      });
+      const data = await res.json();
+      if (data && data.status === "unauthorized") {
+        setSyncState("error", "Wrong PIN — delete not synced");
+        return false;
+      }
+      return data && data.status === "deleted";
+    }
+
+    async function syncWithGoogleSheet() {
+      if (!isConfigured()) {
+        setSyncState("error", "Add Google Script URL in code");
+        return;
+      }
+
+      setSyncState("pending", "Syncing with Google Sheet...");
+      let authFailed = false;
+
+      // 1. Flush any offline queued entries first
+      let queue = loadQueue();
+      if (queue.length > 0) {
+        const remaining = [];
+        for (const item of queue) {
+          try {
+            const res = await pushEntryToSheet(item);
+            if (!res.ok) {
+              remaining.push(item);
+              if (res.reason === "unauthorized") authFailed = true;
+            }
+          } catch {
+            remaining.push(item);
+          }
+        }
+        saveQueue(remaining);
+      }
+
+      // 2. Pull latest shared rows from Google Sheet
+      try {
+        const res = await fetch(GOOGLE_SCRIPT_URL);
+        const data = await res.json();
+        if (data && data.status === "ok" && Array.isArray(data.logs)) {
+          const pendingIds = new Set(loadQueue().map((q) => String(q.id)));
+          const unsyncedLocal = loadLogs().filter((l) => pendingIds.has(String(l.id)));
+          const merged = [...unsyncedLocal, ...data.logs];
+
+          const map = new Map();
+          merged.forEach((item) => map.set(String(item.id), item));
+          const finalLogs = Array.from(map.values()).sort((a, b) => Number(b.id) - Number(a.id));
+
+          saveLogs(finalLogs);
+          renderLogs();
+
+          const qLeft = loadQueue().length;
+          if (authFailed) {
+            setSyncState("error", "Wrong PIN — enter PIN to sync queued logs");
+          } else if (qLeft > 0) {
+            setSyncState("pending", `${qLeft} queued offline — will retry`);
+          } else {
+            setSyncState("synced", "Synced with Google Sheet");
+          }
+        } else {
+          throw new Error("Bad response");
+        }
+      } catch {
+        setSyncState("error", "Offline — showing cached logs");
+      }
+    }
+
+    function decodeWmo(code) {
+      const map = {
+        0: "Clear sky", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast",
+        45: "Fog", 48: "Rime fog",
+        51: "Light drizzle", 53: "Drizzle", 55: "Dense drizzle",
+        61: "Light rain", 63: "Moderate rain", 65: "Heavy rain",
+        71: "Light snow", 73: "Snow", 75: "Heavy snow",
+        80: "Rain showers", 81: "Moderate showers", 82: "Violent showers",
+        95: "Thunderstorm", 96: "Thunderstorm + hail", 99: "Severe thunderstorm"
+      };
+      return map[code] || `Weather code ${code}`;
+    }
+
+    function getPosition() {
+      return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) return reject(new Error("Geolocation unavailable"));
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: false,
+          timeout: 10000,
+          maximumAge: 120000
+        });
+      });
+    }
+
+    async function fetchWeather() {
+      el("statusMsg").textContent = "Fetching live barometric pressure & weather...";
+      try {
+        const pos = await getPosition();
+        const { latitude, longitude } = pos.coords;
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${latitude.toFixed(4)}&longitude=${longitude.toFixed(4)}` +
+          `&current=temperature_2m,relative_humidity_2m,dew_point_2m,apparent_temperature,precipitation,rain,weather_code,cloud_cover,surface_pressure,pressure_msl,wind_speed_10m,wind_gusts_10m` +
+          `&hourly=surface_pressure&past_hours=4&forecast_hours=1&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=auto`;
+
+        const res = await fetch(url);
+        if (!res.ok) throw new Error("Weather API error");
+        const data = await res.json();
+        const c = data.current;
+
+        let delta3h = null;
+        if (data.hourly && Array.isArray(data.hourly.surface_pressure) && data.hourly.surface_pressure.length >= 4) {
+          const arr = data.hourly.surface_pressure;
+          const pNow = arr[arr.length - 2] ?? c.surface_pressure;
+          const p3hAgo = arr[arr.length - 5] ?? arr[0];
+          delta3h = +(pNow - p3hAgo).toFixed(2);
+        }
+
+        const hpa = +c.surface_pressure.toFixed(2);
+        const mslHpa = +c.pressure_msl.toFixed(2);
+        const inHg = +(hpa * 0.02953).toFixed(2);
+
+        currentWeather = {
+          lat: +latitude.toFixed(4),
+          lon: +longitude.toFixed(4),
+          surfacePressureHpa: hpa,
+          seaLevelPressureHpa: mslHpa,
+          pressureInHg: inHg,
+          delta3hHpa: delta3h,
+          condition: decodeWmo(c.weather_code),
+          weatherCode: c.weather_code,
+          tempF: c.temperature_2m,
+          feelsLikeF: c.apparent_temperature,
+          humidity: c.relative_humidity_2m,
+          dewPointF: c.dew_point_2m,
+          cloudCover: c.cloud_cover,
+          windMph: c.wind_speed_10m,
+          gustsMph: c.wind_gusts_10m,
+          precipIn: c.precipitation
+        };
+
+        const deltaTxt = delta3h === null ? "n/a" : `${delta3h > 0 ? "+" : ""}${delta3h} hPa`;
+        el("liveHpa").textContent = `${hpa.toFixed(2)} hPa`;
+        el("liveInHg").textContent = `${inHg.toFixed(2)} inHg (MSL ${mslHpa.toFixed(1)} hPa) • 3h change: ${deltaTxt}`;
+        el("liveCond").textContent = `${currentWeather.condition} (${c.cloud_cover}% clouds)`;
+        el("liveTemp").textContent = `${c.temperature_2m}°F (feels ${c.apparent_temperature}°F)`;
+        el("liveHum").textContent = `${c.relative_humidity_2m}% • DP ${c.dew_point_2m}°F`;
+        el("liveWind").textContent = `${c.wind_speed_10m} mph (gust ${c.wind_gusts_10m}) • ${c.precipitation}"`;
+        el("statusMsg").textContent = "Live weather synced";
+        return currentWeather;
+      } catch {
+        el("liveCond").textContent = "Location/Network unavailable";
+        el("statusMsg").textContent = "Allow Location permission in Chrome for local weather";
+        return null;
+      }
+    }
+
+    function renderLogs() {
+      const logs = loadLogs();
+      const pendingIds = new Set(loadQueue().map((q) => String(q.id)));
+      el("historyCount").textContent = `SHARED LOGS (${logs.length})`;
+      const list = el("logList");
+      if (!logs.length) {
+        list.innerHTML = `<div class="empty">No events logged yet. Tap <strong>LOG ANXIETY EVENT NOW</strong> whenever your dog reacts.</div>`;
+        return;
+      }
+      list.innerHTML = logs.map((item) => {
+        const dTxt = item.delta3hHpa != null && item.delta3hHpa !== "" ? ` • 3h Δ ${item.delta3hHpa > 0 ? "+" : ""}${item.delta3hHpa} hPa` : "";
+        const isPending = pendingIds.has(String(item.id));
+        return `
+          <div class="log-item">
+            <div class="log-top">
+              <div class="log-pressure">${item.surfacePressureHpa} hPa (${item.pressureInHg} inHg)</div>
+              <div class="log-time">${escapeHtml(item.localDateTime)}</div>
+            </div>
+            <div class="log-notes">${escapeHtml(item.notes)}</div>
+            <div class="log-meta">
+              ${escapeHtml(item.condition)} • Temp ${item.tempF}°F • RH ${item.humidity}% • Wind ${item.windMph} mph • Precip ${item.precipIn}"${dTxt}
+            </div>
+            <div class="log-footer">
+              <span>${isPending ? '<span class="badge-unsynced">Not synced (check PIN/network)</span>' : ''}</span>
+              <button class="btn-del" onclick="deleteLog('${item.id}')">Delete</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    }
+
+    window.deleteLog = async function(id) {
+      saveLogs(loadLogs().filter((l) => String(l.id) !== String(id)));
+      saveQueue(loadQueue().filter((q) => String(q.id) !== String(id)));
+      renderLogs();
+      try {
+        await deleteEntryFromSheet(id);
+      } catch {}
+    };
+
+    function downloadFile(content, filename, mimeType) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    document.querySelectorAll("#symptomChips .chip").forEach((chip) => {
+      chip.addEventListener("click", () => chip.classList.toggle("active"));
+    });
+
+    el("refreshBtn").addEventListener("click", fetchWeather);
+    el("syncBtn").addEventListener("click", syncWithGoogleSheet);
+
+    el("logBtn").addEventListener("click", async () => {
+      const btn = el("logBtn");
+      btn.disabled = true;
+      btn.textContent = "CAPTURING & SYNCING...";
+
+      const w = await fetchWeather();
+      const now = new Date();
+      const selectedChips = Array.from(document.querySelectorAll("#symptomChips .chip.active")).map((c) => c.textContent);
+      const typed = el("notesInput").value.trim();
+      const combinedNotes = [...selectedChips, typed].filter(Boolean).join(" — ") || "Anxiety episode logged";
+
+      const entry = {
+        id: String(Date.now()),
+        isoTimestamp: now.toISOString(),
+        localDateTime: now.toLocaleString([], {
+          year: "numeric", month: "short", day: "numeric",
+          hour: "2-digit", minute: "2-digit", second: "2-digit"
+        }),
+        surfacePressureHpa: w ? w.surfacePressureHpa : "N/A",
+        seaLevelPressureHpa: w ? w.seaLevelPressureHpa : "N/A",
+        pressureInHg: w ? w.pressureInHg : "N/A",
+        delta3hHpa: w ? w.delta3hHpa : null,
+        condition: w ? w.condition : "Offline",
+        tempF: w ? w.tempF : "N/A",
+        feelsLikeF: w ? w.feelsLikeF : "N/A",
+        humidity: w ? w.humidity : "N/A",
+        dewPointF: w ? w.dewPointF : "N/A",
+        cloudCover: w ? w.cloudCover : "N/A",
+        windMph: w ? w.windMph : "N/A",
+        gustsMph: w ? w.gustsMph : "N/A",
+        precipIn: w ? w.precipIn : "N/A",
+        lat: w ? w.lat : "N/A",
+        lon: w ? w.lon : "N/A",
+        notes: combinedNotes
+      };
+
+      const logs = loadLogs();
+      logs.unshift(entry);
+      saveLogs(logs);
+
+      el("notesInput").value = "";
+      document.querySelectorAll("#symptomChips .chip.active").forEach((c) => c.classList.remove("active"));
+
+      try {
+        const res = await pushEntryToSheet(entry);
+        if (res.ok) {
+          setSyncState("synced", "Synced with Google Sheet");
+          el("statusMsg").textContent = `Saved & synced at ${entry.localDateTime}`;
+        } else if (res.reason === "unauthorized") {
+          const q = loadQueue();
+          q.push(entry);
+          saveQueue(q);
+          setSyncState("error", "Wrong PIN — saved locally only");
+          el("statusMsg").textContent = "Incorrect PIN — enter the right PIN and tap Sync";
+        } else {
+          throw new Error("Queue offline");
+        }
+      } catch {
+        const q = loadQueue();
+        q.push(entry);
+        saveQueue(q);
+        setSyncState("pending", "Saved offline — queued for Sheet sync");
+        el("statusMsg").textContent = `Saved locally at ${entry.localDateTime} (will sync when online)`;
+      }
+
+      renderLogs();
+      btn.disabled = false;
+      btn.textContent = "LOG ANXIETY EVENT NOW";
+    });
+
+    el("exportBtn").addEventListener("click", () => {
+      const logs = loadLogs();
+      if (!logs.length) { el("statusMsg").textContent = "No logs to export yet"; return; }
+      const headers = [
+        "Local_DateTime", "ISO_Timestamp", "Surface_Pressure_hPa", "Sea_Level_Pressure_hPa",
+        "Pressure_inHg", "Delta_3h_hPa", "Condition", "Temp_F", "Feels_Like_F",
+        "Humidity_Pct", "Dew_Point_F", "Cloud_Cover_Pct", "Wind_mph", "Gusts_mph",
+        "Precip_in", "Latitude", "Longitude", "Behavior_Notes"
+      ];
+      const rows = logs.map((l) => [
+        l.localDateTime, l.isoTimestamp, l.surfacePressureHpa, l.seaLevelPressureHpa,
+        l.pressureInHg, l.delta3hHpa ?? "", l.condition, l.tempF, l.feelsLikeF,
+        l.humidity, l.dewPointF, l.cloudCover, l.windMph, l.gustsMph,
+        l.precipIn, l.lat, l.lon, l.notes
+      ].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","));
+
+      downloadFile([headers.join(","), ...rows].join("\n"), `pawpressure-logs-${new Date().toISOString().slice(0, 10)}.csv`, "text/csv;charset=utf-8;");
+      el("statusMsg").textContent = `Exported ${logs.length} logs to CSV`;
+    });
+
+    el("backupBtn").addEventListener("click", () => {
+      const logs = loadLogs();
+      if (!logs.length) { el("statusMsg").textContent = "No logs to back up yet"; return; }
+      const payload = { app: "PawPressure", version: 1, exportedAt: new Date().toISOString(), count: logs.length, logs };
+      downloadFile(JSON.stringify(payload, null, 2), `pawpressure-backup-${new Date().toISOString().slice(0, 10)}.json`, "application/json");
+      el("statusMsg").textContent = `Backup downloaded (${logs.length} logs)`;
+    });
+
+    el("restoreBtn").addEventListener("click", () => {
+      el("restoreInput").value = "";
+      el("restoreInput").click();
+    });
+
+    el("restoreInput").addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          const parsed = JSON.parse(String(reader.result));
+          const incoming = Array.isArray(parsed) ? parsed : parsed.logs;
+          if (!Array.isArray(incoming)) throw new Error("Invalid format");
+
+          const existing = loadLogs();
+          const seenIds = new Set(existing.map((item) => String(item.id)));
+          const q = loadQueue();
+          let addedCount = 0;
+
+          incoming.forEach((item) => {
+            if (item && item.id && item.localDateTime && !seenIds.has(String(item.id))) {
+              existing.push(item);
+              q.push(item);
+              seenIds.add(String(item.id));
+              addedCount++;
+            }
+          });
+
+          existing.sort((a, b) => Number(b.id) - Number(a.id));
+          saveLogs(existing);
+          saveQueue(q);
+          renderLogs();
+          el("statusMsg").textContent = addedCount > 0 ? `Restored ${addedCount} logs — syncing to Sheet...` : "All logs already present";
+          if (addedCount > 0) await syncWithGoogleSheet();
+        } catch {
+          el("statusMsg").textContent = "Could not read backup file";
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    window.addEventListener("online", syncWithGoogleSheet);
+
+    renderLogs();
+    fetchWeather();
+    syncWithGoogleSheet();
+  </script>
+</body>
+</html>
