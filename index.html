@@ -71,6 +71,10 @@
       cursor: pointer;
     }
     .btn-ghost:active { background: rgba(56, 189, 248, 0.12); }
+    .btn-ghost.active-tab {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: var(--accent);
+    }
     .card {
       background: var(--card);
       border: 1px solid var(--card-border);
@@ -87,6 +91,7 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
     }
     .pressure-main {
       font-size: 2.3rem;
@@ -109,6 +114,57 @@
     }
     .weather-item span { color: var(--muted); display: block; font-size: 0.75rem; }
     .weather-item strong { color: var(--text); font-weight: 600; }
+
+    /* Chart Card */
+    .chart-controls {
+      display: flex;
+      gap: 4px;
+    }
+    .chart-readout {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin: 8px 0 6px;
+      min-height: 20px;
+    }
+    .chart-readout strong { color: var(--text); }
+    .chart-wrap {
+      position: relative;
+      width: 100%;
+      height: 185px;
+      background: #0f172a;
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    canvas#pressureChart {
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: pan-y;
+    }
+    .chart-legend {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+      font-size: 0.73rem;
+      color: var(--muted);
+    }
+    .legend-items {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+    }
+    .legend-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-right: 4px;
+    }
+
     .chips {
       display: flex;
       flex-wrap: wrap;
@@ -266,6 +322,28 @@
     </div>
   </div>
 
+  <!-- Inline Barometric Pressure Trend Chart -->
+  <div class="card">
+    <div class="label-tiny">
+      <span>PRESSURE TREND &amp; EPISODES</span>
+      <div class="chart-controls">
+        <button type="button" class="btn-ghost active-tab" id="mode24hBtn" style="padding:3px 8px;font-size:0.7rem;">24h Curve</button>
+        <button type="button" class="btn-ghost" id="modeLogsBtn" style="padding:3px 8px;font-size:0.7rem;">All Logs</button>
+      </div>
+    </div>
+    <div class="chart-readout" id="chartReadout">Tap or drag on chart to inspect pressure points</div>
+    <div class="chart-wrap">
+      <canvas id="pressureChart"></canvas>
+    </div>
+    <div class="chart-legend">
+      <div class="legend-items">
+        <span><i class="legend-dot" style="background:#38bdf8;"></i>Pressure (hPa)</span>
+        <span><i class="legend-dot" style="background:#f59e0b;"></i>Dog Episode</span>
+      </div>
+      <span>Dashed: 1005 hPa</span>
+    </div>
+  </div>
+
   <div class="card">
     <div class="label-tiny" style="margin-bottom:8px;">QUICK SYMPTOMS</div>
     <div class="chips" id="symptomChips">
@@ -297,10 +375,13 @@
     const QUEUE_KEY = "pawpressure_sync_queue_v1";
     const PIN_KEY = "pawpressure_sync_pin_v1";
     let currentWeather = null;
+    let hourlyHistory = []; // [{ timeMs, label, hpa }]
+    let chartMode = "24h";  // "24h" | "logs"
+    let renderedHitPoints = [];
+    let selectedPointIndex = null;
 
     const el = (id) => document.getElementById(id);
 
-    // Load saved PIN on device
     el("pinInput").value = localStorage.getItem(PIN_KEY) || "";
     el("pinInput").addEventListener("input", (e) => {
       localStorage.setItem(PIN_KEY, e.target.value.trim());
@@ -374,7 +455,6 @@
       setSyncState("pending", "Syncing with Google Sheet...");
       let authFailed = false;
 
-      // 1. Flush any offline queued entries first
       let queue = loadQueue();
       if (queue.length > 0) {
         const remaining = [];
@@ -392,7 +472,6 @@
         saveQueue(remaining);
       }
 
-      // 2. Pull latest shared rows from Google Sheet
       try {
         const res = await fetch(GOOGLE_SCRIPT_URL);
         const data = await res.json();
@@ -407,6 +486,7 @@
 
           saveLogs(finalLogs);
           renderLogs();
+          drawPressureChart();
 
           const qLeft = loadQueue().length;
           if (authFailed) {
@@ -455,7 +535,7 @@
         const { latitude, longitude } = pos.coords;
         const url = `https://api.open-meteo.com/v1/forecast?latitude=${latitude.toFixed(4)}&longitude=${longitude.toFixed(4)}` +
           `&current=temperature_2m,relative_humidity_2m,dew_point_2m,apparent_temperature,precipitation,rain,weather_code,cloud_cover,surface_pressure,pressure_msl,wind_speed_10m,wind_gusts_10m` +
-          `&hourly=surface_pressure&past_hours=4&forecast_hours=1&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=auto`;
+          `&hourly=surface_pressure&past_hours=24&forecast_hours=1&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=auto`;
 
         const res = await fetch(url);
         if (!res.ok) throw new Error("Weather API error");
@@ -463,11 +543,25 @@
         const c = data.current;
 
         let delta3h = null;
-        if (data.hourly && Array.isArray(data.hourly.surface_pressure) && data.hourly.surface_pressure.length >= 4) {
-          const arr = data.hourly.surface_pressure;
-          const pNow = arr[arr.length - 2] ?? c.surface_pressure;
-          const p3hAgo = arr[arr.length - 5] ?? arr[0];
-          delta3h = +(pNow - p3hAgo).toFixed(2);
+        if (data.hourly && Array.isArray(data.hourly.surface_pressure) && Array.isArray(data.hourly.time)) {
+          const times = data.hourly.time;
+          const pressures = data.hourly.surface_pressure;
+          const nowMs = Date.now();
+
+          hourlyHistory = times.map((t, idx) => {
+            const ms = new Date(t).getTime();
+            return {
+              timeMs: ms,
+              label: new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+              hpa: Number(pressures[idx])
+            };
+          }).filter((pt) => !isNaN(pt.hpa) && pt.timeMs <= nowMs + 3600000);
+
+          if (hourlyHistory.length >= 4) {
+            const pNow = hourlyHistory[hourlyHistory.length - 1].hpa;
+            const p3hAgo = hourlyHistory[hourlyHistory.length - 4].hpa;
+            delta3h = +(pNow - p3hAgo).toFixed(2);
+          }
         }
 
         const hpa = +c.surface_pressure.toFixed(2);
@@ -501,13 +595,275 @@
         el("liveHum").textContent = `${c.relative_humidity_2m}% • DP ${c.dew_point_2m}°F`;
         el("liveWind").textContent = `${c.wind_speed_10m} mph (gust ${c.wind_gusts_10m}) • ${c.precipitation}"`;
         el("statusMsg").textContent = "Live weather synced";
+        drawPressureChart();
         return currentWeather;
       } catch {
         el("liveCond").textContent = "Location/Network unavailable";
         el("statusMsg").textContent = "Allow Location permission in Chrome for local weather";
+        drawPressureChart();
         return null;
       }
     }
+
+    // --- INLINE CANVAS CHART ---
+    function drawPressureChart() {
+      const canvas = el("pressureChart");
+      if (!canvas) return;
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+
+      canvas.width = Math.round(rect.width * dpr);
+      canvas.height = Math.round(rect.height * dpr);
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+
+      const W = rect.width;
+      const H = rect.height;
+      const padL = 44, padR = 14, padT = 16, padB = 26;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+
+      ctx.clearRect(0, 0, W, H);
+      renderedHitPoints = [];
+
+      const logs = loadLogs()
+        .map((l) => ({
+          ...l,
+          timeMs: l.isoTimestamp ? new Date(l.isoTimestamp).getTime() : Number(l.id),
+          numHpa: Number(l.surfacePressureHpa)
+        }))
+        .filter((l) => !isNaN(l.timeMs) && !isNaN(l.numHpa))
+        .sort((a, b) => a.timeMs - b.timeMs);
+
+      let series = [];
+      let episodeMarkers = [];
+
+      if (chartMode === "24h" && hourlyHistory.length >= 2) {
+        series = hourlyHistory.map((p) => ({
+          timeMs: p.timeMs,
+          hpa: p.hpa,
+          label: p.label,
+          isEpisode: false,
+          notes: ""
+        }));
+        const minT = series[0].timeMs;
+        const maxT = series[series.length - 1].timeMs;
+        episodeMarkers = logs
+          .filter((l) => l.timeMs >= minT - 1800000 && l.timeMs <= maxT + 1800000)
+          .map((l) => ({
+            timeMs: Math.min(Math.max(l.timeMs, minT), maxT),
+            hpa: l.numHpa,
+            label: l.localDateTime,
+            isEpisode: true,
+            notes: l.notes
+          }));
+      } else {
+        // Fallback or "All Logs" mode
+        series = logs.map((l) => ({
+          timeMs: l.timeMs,
+          hpa: l.numHpa,
+          label: l.localDateTime,
+          isEpisode: true,
+          notes: l.notes
+        }));
+        episodeMarkers = [...series];
+      }
+
+      if (series.length === 0) {
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "12px -apple-system, BlinkMacSystemFont, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("Waiting for location or logged events to plot chart...", W / 2, H / 2);
+        return;
+      }
+
+      const allValues = [...series.map((s) => s.hpa), ...episodeMarkers.map((e) => e.hpa), 1005];
+      let minY = Math.floor(Math.min(...allValues) - 1.5);
+      let maxY = Math.ceil(Math.max(...allValues) + 1.5);
+      if (maxY - minY < 4) { minY -= 2; maxY += 2; }
+
+      const minT = series[0].timeMs;
+      const maxT = series.length > 1 ? series[series.length - 1].timeMs : minT + 1;
+
+      const xFor = (t) => series.length === 1
+        ? padL + plotW / 2
+        : padL + ((t - minT) / (maxT - minT)) * plotW;
+      const yFor = (val) => padT + plotH - ((val - minY) / (maxY - minY)) * plotH;
+
+      // Horizontal grid lines + Y-axis labels
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+      ctx.lineWidth = 1;
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "10px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.textAlign = "right";
+
+      const steps = 3;
+      for (let i = 0; i <= steps; i++) {
+        const val = minY + ((maxY - minY) * i) / steps;
+        const y = yFor(val);
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(W - padR, y);
+        ctx.stroke();
+        ctx.fillText(val.toFixed(0), padL - 6, y + 3);
+      }
+
+      // 1005 hPa Storm Risk reference threshold line
+      const yStorm = yFor(1005);
+      if (yStorm >= padT && yStorm <= padT + plotH) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(239, 68, 68, 0.55)";
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(padL, yStorm);
+        ctx.lineTo(W - padR, yStorm);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Gradient fill & pressure curve
+      if (series.length >= 2) {
+        const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+        grad.addColorStop(0, "rgba(56, 189, 248, 0.28)");
+        grad.addColorStop(1, "rgba(56, 189, 248, 0.0)");
+
+        ctx.beginPath();
+        series.forEach((pt, idx) => {
+          const x = xFor(pt.timeMs);
+          const y = yFor(pt.hpa);
+          if (idx === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+
+        ctx.lineTo(xFor(series[series.length - 1].timeMs), padT + plotH);
+        ctx.lineTo(xFor(series[0].timeMs), padT + plotH);
+        ctx.closePath();
+        ctx.fillStyle = grad;
+        ctx.fill();
+      }
+
+      // Collect interactive hit points (hourly points + episode markers)
+      series.forEach((pt) => {
+        renderedHitPoints.push({ x: xFor(pt.timeMs), y: yFor(pt.hpa), ...pt });
+      });
+
+      // Draw Dog Episode Markers on top
+      episodeMarkers.forEach((ep) => {
+        const x = xFor(ep.timeMs);
+        const y = yFor(ep.hpa);
+
+        // Vertical indicator drop line
+        ctx.save();
+        ctx.strokeStyle = "rgba(245, 158, 11, 0.35)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, padT);
+        ctx.lineTo(x, padT + plotH);
+        ctx.stroke();
+        ctx.restore();
+
+        // Outer halo + core dot
+        ctx.beginPath();
+        ctx.arc(x, y, 6.5, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(245, 158, 11, 0.28)";
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.fillStyle = "#f59e0b";
+        ctx.fill();
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        renderedHitPoints.push({ x, y, ...ep });
+      });
+
+      // X-axis start/end labels
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "10px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(shortAxisLabel(series[0].label), padL, H - 7);
+      if (series.length > 1) {
+        ctx.textAlign = "right";
+        ctx.fillText(shortAxisLabel(series[series.length - 1].label), W - padR, H - 7);
+      }
+
+      // Highlight selected point if tapped
+      if (selectedPointIndex !== null && renderedHitPoints[selectedPointIndex]) {
+        const sel = renderedHitPoints[selectedPointIndex];
+        ctx.beginPath();
+        ctx.arc(sel.x, sel.y, 7, 0, Math.PI * 2);
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    }
+
+    function shortAxisLabel(lbl) {
+      return String(lbl).replace(/,\s*\d{4}/, "").slice(0, 14);
+    }
+
+    function handleChartInspect(clientX) {
+      const canvas = el("pressureChart");
+      if (!canvas || !renderedHitPoints.length) return;
+      const rect = canvas.getBoundingClientRect();
+      const x = clientX - rect.left;
+
+      // Prefer episode markers if within 16px, otherwise nearest point
+      let bestIdx = 0;
+      let bestScore = Infinity;
+
+      renderedHitPoints.forEach((pt, idx) => {
+        const dist = Math.abs(pt.x - x);
+        const weighted = pt.isEpisode && dist < 18 ? dist * 0.35 : dist;
+        if (weighted < bestScore) {
+          bestScore = weighted;
+          bestIdx = idx;
+        }
+      });
+
+      selectedPointIndex = bestIdx;
+      const pt = renderedHitPoints[bestIdx];
+      const inHg = (pt.hpa * 0.02953).toFixed(2);
+      if (pt.isEpisode) {
+        el("chartReadout").innerHTML =
+          `<strong style="color:#f59e0b;">Episode:</strong> <strong>${pt.hpa.toFixed(1)} hPa</strong> (${inHg}") • ${escapeHtml(pt.label)} — ${escapeHtml(pt.notes)}`;
+      } else {
+        el("chartReadout").innerHTML =
+          `<strong>${pt.hpa.toFixed(1)} hPa</strong> (${inHg}") at <strong>${escapeHtml(pt.label)}</strong>`;
+      }
+      drawPressureChart();
+    }
+
+    el("pressureChart").addEventListener("pointerdown", (e) => handleChartInspect(e.clientX));
+    el("pressureChart").addEventListener("pointermove", (e) => {
+      if (e.buttons > 0 || e.pointerType === "touch") handleChartInspect(e.clientX);
+    });
+
+    el("mode24hBtn").addEventListener("click", () => {
+      chartMode = "24h";
+      selectedPointIndex = null;
+      el("mode24hBtn").classList.add("active-tab");
+      el("modeLogsBtn").classList.remove("active-tab");
+      el("chartReadout").textContent = "Tap or drag on chart to inspect pressure points";
+      drawPressureChart();
+    });
+
+    el("modeLogsBtn").addEventListener("click", () => {
+      chartMode = "logs";
+      selectedPointIndex = null;
+      el("modeLogsBtn").classList.add("active-tab");
+      el("mode24hBtn").classList.remove("active-tab");
+      el("chartReadout").textContent = "Showing all saved anxiety episode pressures";
+      drawPressureChart();
+    });
+
+    window.addEventListener("resize", drawPressureChart);
 
     function renderLogs() {
       const logs = loadLogs();
@@ -548,6 +904,7 @@
       saveLogs(loadLogs().filter((l) => String(l.id) !== String(id)));
       saveQueue(loadQueue().filter((q) => String(q.id) !== String(id)));
       renderLogs();
+      drawPressureChart();
       try {
         await deleteEntryFromSheet(id);
       } catch {}
@@ -638,6 +995,7 @@
       }
 
       renderLogs();
+      drawPressureChart();
       btn.disabled = false;
       btn.textContent = "LOG ANXIETY EVENT NOW";
     });
@@ -703,6 +1061,7 @@
           saveLogs(existing);
           saveQueue(q);
           renderLogs();
+          drawPressureChart();
           el("statusMsg").textContent = addedCount > 0 ? `Restored ${addedCount} logs — syncing to Sheet...` : "All logs already present";
           if (addedCount > 0) await syncWithGoogleSheet();
         } catch {
@@ -715,6 +1074,7 @@
     window.addEventListener("online", syncWithGoogleSheet);
 
     renderLogs();
+    drawPressureChart();
     fetchWeather();
     syncWithGoogleSheet();
   </script>
